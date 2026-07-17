@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>Кофейня «Демо» — меню</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+  :root {
+    --bg: var(--tg-theme-bg-color, #ffffff);
+    --text: var(--tg-theme-text-color, #1a1a1a);
+    --hint: var(--tg-theme-hint-color, #8a8a8a);
+    --card: var(--tg-theme-secondary-bg-color, #f2f3f5);
+    --accent: var(--tg-theme-button-color, #2481cc);
+    --accent-text: var(--tg-theme-button-text-color, #ffffff);
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg); color: var(--text);
+    padding: 16px 16px 96px;
+  }
+  h1 { font-size: 22px; margin-bottom: 4px; }
+  .subtitle { color: var(--hint); font-size: 14px; margin-bottom: 16px; }
+
+  .tabs { display: flex; gap: 8px; overflow-x: auto; margin-bottom: 16px; padding-bottom: 4px; }
+  .tab {
+    flex-shrink: 0; padding: 8px 14px; border-radius: 18px;
+    background: var(--card); font-size: 14px; cursor: pointer; border: none; color: var(--text);
+  }
+  .tab.active { background: var(--accent); color: var(--accent-text); }
+
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .card {
+    background: var(--card); border-radius: 16px; padding: 14px;
+    display: flex; flex-direction: column; align-items: center; text-align: center;
+  }
+  .emoji { font-size: 44px; margin-bottom: 8px; }
+  .title { font-size: 14px; font-weight: 600; margin-bottom: 2px; }
+  .price { font-size: 13px; color: var(--hint); margin-bottom: 10px; }
+
+  .btn {
+    width: 100%; border: none; border-radius: 10px; padding: 9px 0;
+    background: var(--accent); color: var(--accent-text);
+    font-size: 14px; font-weight: 600; cursor: pointer;
+  }
+  .qty { display: flex; align-items: center; justify-content: space-between; width: 100%; }
+  .qty button {
+    width: 34px; height: 34px; border-radius: 10px; border: none;
+    background: var(--accent); color: var(--accent-text); font-size: 18px; cursor: pointer;
+  }
+  .qty span { font-weight: 700; font-size: 15px; }
+
+  .cart-bar {
+    position: fixed; left: 0; right: 0; bottom: 0;
+    background: var(--bg); border-top: 1px solid var(--card);
+    padding: 12px 16px; display: none; align-items: center; justify-content: space-between;
+  }
+  .cart-bar.show { display: flex; }
+  .cart-total { font-weight: 700; font-size: 16px; }
+  .cart-hint { font-size: 12px; color: var(--hint); }
+</style>
+</head>
+<body>
+
+<h1>☕ Кофейня «Демо»</h1>
+<div class="subtitle">Соберите заказ — он придёт бариста мгновенно</div>
+
+<div class="tabs" id="tabs"></div>
+<div class="grid" id="grid"></div>
+
+<div class="cart-bar" id="cartBar">
+  <div>
+    <div class="cart-total" id="cartTotal"></div>
+    <div class="cart-hint">Кнопка «Оформить заказ» — внизу экрана</div>
+  </div>
+</div>
+
+<script>
+const tg = window.Telegram.WebApp;
+tg.ready();
+tg.expand();
+
+// --- каталог: правится под клиента за пару минут ---------------------------
+const PRODUCTS = [
+  { id: 1,  cat: "Кофе",    emoji: "☕", title: "Капучино",       price: 220 },
+  { id: 2,  cat: "Кофе",    emoji: "🥛", title: "Латте",           price: 240 },
+  { id: 3,  cat: "Кофе",    emoji: "⚡", title: "Эспрессо",        price: 150 },
+  { id: 4,  cat: "Кофе",    emoji: "🧊", title: "Айс-латте",       price: 260 },
+  { id: 5,  cat: "Чай",     emoji: "🍵", title: "Зелёный чай",     price: 180 },
+  { id: 6,  cat: "Чай",     emoji: "🫖", title: "Чёрный чай",      price: 180 },
+  { id: 7,  cat: "Чай",     emoji: "🍋", title: "Чай с имбирём",   price: 210 },
+  { id: 8,  cat: "Десерты", emoji: "🍰", title: "Чизкейк",         price: 320 },
+  { id: 9,  cat: "Десерты", emoji: "🥐", title: "Круассан",        price: 190 },
+  { id: 10, cat: "Десерты", emoji: "🍪", title: "Печенье",         price: 120 },
+  { id: 11, cat: "Десерты", emoji: "🧁", title: "Маффин",          price: 170 },
+  { id: 12, cat: "Кофе",    emoji: "🍫", title: "Моккачино",       price: 270 },
+];
+// ---------------------------------------------------------------------------
+
+const cart = {}; // id -> qty
+let activeCat = "Все";
+
+const cats = ["Все", ...new Set(PRODUCTS.map(p => p.cat))];
+const tabsEl = document.getElementById("tabs");
+const gridEl = document.getElementById("grid");
+
+function renderTabs() {
+  tabsEl.innerHTML = "";
+  cats.forEach(cat => {
+    const b = document.createElement("button");
+    b.className = "tab" + (cat === activeCat ? " active" : "");
+    b.textContent = cat;
+    b.onclick = () => { activeCat = cat; renderTabs(); renderGrid(); };
+    tabsEl.appendChild(b);
+  });
+}
+
+function renderGrid() {
+  gridEl.innerHTML = "";
+  PRODUCTS
+    .filter(p => activeCat === "Все" || p.cat === activeCat)
+    .forEach(p => {
+      const qty = cart[p.id] || 0;
+      const card = document.createElement("div");
+      card.className = "card";
+      card.innerHTML = `
+        <div class="emoji">${p.emoji}</div>
+        <div class="title">${p.title}</div>
+        <div class="price">${p.price} ₽</div>
+        ${qty === 0
+          ? `<button class="btn" data-add="${p.id}">Добавить</button>`
+          : `<div class="qty">
+               <button data-dec="${p.id}">−</button>
+               <span>${qty}</span>
+               <button data-add="${p.id}">+</button>
+             </div>`}
+      `;
+      gridEl.appendChild(card);
+    });
+}
+
+gridEl.addEventListener("click", e => {
+  const add = e.target.getAttribute("data-add");
+  const dec = e.target.getAttribute("data-dec");
+  if (add) { cart[add] = (cart[add] || 0) + 1; tg.HapticFeedback.impactOccurred("light"); }
+  if (dec) { cart[dec]--; if (cart[dec] <= 0) delete cart[dec]; }
+  if (add || dec) { renderGrid(); updateCart(); }
+});
+
+function cartItems() {
+  return Object.entries(cart).map(([id, qty]) => {
+    const p = PRODUCTS.find(x => x.id === Number(id));
+    return { title: p.title, price: p.price, qty };
+  });
+}
+
+function updateCart() {
+  const items = cartItems();
+  const total = items.reduce((s, i) => s + i.price * i.qty, 0);
+  const count = items.reduce((s, i) => s + i.qty, 0);
+  const bar = document.getElementById("cartBar");
+
+  if (count === 0) {
+    bar.classList.remove("show");
+    tg.MainButton.hide();
+    return;
+  }
+  document.getElementById("cartTotal").textContent = `${count} поз. · ${total} ₽`;
+  bar.classList.add("show");
+  tg.MainButton.setText(`Оформить заказ — ${total} ₽`);
+  tg.MainButton.show();
+}
+
+tg.MainButton.onClick(() => {
+  const items = cartItems();
+  const total = items.reduce((s, i) => s + i.price * i.qty, 0);
+  tg.sendData(JSON.stringify({ items, total }));
+});
+
+renderTabs();
+renderGrid();
+</script>
+</body>
+</html>
